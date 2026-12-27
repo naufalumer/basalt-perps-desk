@@ -19,8 +19,8 @@ with the competition's own MPPM gamma=10 over UTC daily splits):
 
 Every race order is tagged mf1.<commit8>.<n> with a counter persisted
 in the state file and reconciled against the venue's order list, so a
-restart never reuses an id. Prices come from Hyperliquid's public
-candle API; predicted.gg itself serves account and position state.
+restart never reuses an id. Prices come from Coinbase's public candle
+API; predicted.gg itself serves account and position state.
 """
 
 from __future__ import annotations
@@ -37,8 +37,8 @@ from pathlib import Path
 API = os.environ.get("PREDICTED_API_URL", "https://api.predicted.gg").rstrip("/")
 HL = "https://api.hyperliquid.xyz/info"
 COINS = ("BTC", "ETH", "SOL")
-FAST_BARS, FAST_THR = 3, 0.010    # 3 x 4h bars = 12h
-SLOW_BARS, SLOW_THR = 42, 0.020   # 42 x 4h bars = 168h
+FAST_BARS, FAST_THR = 2, 0.010    # 2 x 6h bars = 12h
+SLOW_BARS, SLOW_THR = 28, 0.020   # 28 x 6h bars = 168h
 PER_COIN = 0.12
 BAND = 0.03
 DAY_STOP = -0.015
@@ -84,7 +84,7 @@ def sign_of(value: float, thr: float) -> int:
 
 
 def target_weight(closes: list[float]) -> float:
-    """Signed fraction of equity for one coin from 4-hour closes."""
+    """Signed fraction of equity for one coin from 6-hour closes."""
     if len(closes) <= SLOW_BARS:
         return 0.0
     fast = sign_of(closes[-1] / closes[-1 - FAST_BARS] - 1.0, FAST_THR)
@@ -98,18 +98,19 @@ def target_weight(closes: list[float]) -> float:
 
 
 def fetch_closes(coin: str) -> list[float]:
-    now_ms = int(time.time() * 1000)
-    # 4h bars keep the payload small; 60 bars cover the 168h slow leg.
-    body = {"type": "candleSnapshot",
-            "req": {"coin": coin, "interval": "4h",
-                    "startTime": now_ms - 60 * 4 * 3600 * 1000,
-                    "endTime": now_ms}}
-    rows = http_json(HL, body)
-    rows = sorted(rows, key=lambda r: int(r["t"]))
+    """6-hour closes from Coinbase's public candle API, oldest first.
+
+    Spot closes track the perpetual closely enough for a 12h/168h trend
+    signal; the venue itself serves no market data.
+    """
+    url = (f"https://api.exchange.coinbase.com/products/{coin}-USD"
+           f"/candles?granularity=21600")
+    rows = http_json(url)  # [time, low, high, open, close, volume], newest first
+    rows = sorted(rows, key=lambda r: int(r[0]))
     # Drop the still-forming last candle: signals use closed bars only.
-    if rows and int(rows[-1]["T"]) > now_ms:
+    if rows and int(rows[-1][0]) + 21600 > time.time():
         rows = rows[:-1]
-    return [float(r["c"]) for r in rows]
+    return [float(r[4]) for r in rows[-40:]]
 
 
 class Desk:

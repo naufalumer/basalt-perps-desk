@@ -5,7 +5,7 @@ Basalt Perps Desk, an entry for make.fun predicted-perps-week-01.
 - `main.py` runs in the sandbox and only copies `PREDICTED.json` to the
   output folder. It must stay stdlib-only and network-free.
 - `bot.py` is the live desk: it runs on the entrant's machine against
-  https://api.predicted.gg, reads prices from Hyperliquid's public candle
+  https://api.predicted.gg, reads prices from Coinbase's public candle
   API, and tags every race order `mf1.<commit8>.<n>`.
 - `bind.py` writes `PREDICTED.json` from one resting BTC-USD limit order.
 - `analyze.py` replays the strategy on 120 days of hourly candles and

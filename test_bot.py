@@ -7,16 +7,16 @@ import bot
 
 
 def series(fast_move: float, slow_move: float) -> list[float]:
-    """60 four-hour closes: slow drift, then the last 12h move on top."""
-    closes = [100.0] * 60
-    closes[-1 - 42] = 100.0 / (1.0 + slow_move) if slow_move else 100.0
-    base = closes[-1 - 3]
+    """40 six-hour closes: slow drift, then the last 12h move on top."""
+    closes = [100.0] * 40
+    closes[-1 - 28] = 100.0 / (1.0 + slow_move) if slow_move else 100.0
+    base = closes[-1 - 2]
     closes[-1] = base * (1.0 + fast_move)
     return closes
 
 
 def test_flat_when_no_signal():
-    assert bot.target_weight([100.0] * 60) == 0.0
+    assert bot.target_weight([100.0] * 40) == 0.0
 
 
 def test_long_on_fast_uptrend():

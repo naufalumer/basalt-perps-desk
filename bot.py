@@ -37,8 +37,8 @@ from pathlib import Path
 API = os.environ.get("PREDICTED_API_URL", "https://api.predicted.gg").rstrip("/")
 HL = "https://api.hyperliquid.xyz/info"
 COINS = ("BTC", "ETH", "SOL")
-FAST_H, FAST_THR = 12, 0.010
-SLOW_H, SLOW_THR = 168, 0.020
+FAST_BARS, FAST_THR = 3, 0.010    # 3 x 4h bars = 12h
+SLOW_BARS, SLOW_THR = 42, 0.020   # 42 x 4h bars = 168h
 PER_COIN = 0.12
 BAND = 0.03
 DAY_STOP = -0.015
@@ -84,13 +84,13 @@ def sign_of(value: float, thr: float) -> int:
 
 
 def target_weight(closes: list[float]) -> float:
-    """Signed fraction of equity for one coin from hourly closes."""
-    if len(closes) <= SLOW_H:
+    """Signed fraction of equity for one coin from 4-hour closes."""
+    if len(closes) <= SLOW_BARS:
         return 0.0
-    fast = sign_of(closes[-1] / closes[-1 - FAST_H] - 1.0, FAST_THR)
+    fast = sign_of(closes[-1] / closes[-1 - FAST_BARS] - 1.0, FAST_THR)
     if fast == 0:
         return 0.0
-    slow = sign_of(closes[-1] / closes[-1 - SLOW_H] - 1.0, SLOW_THR)
+    slow = sign_of(closes[-1] / closes[-1 - SLOW_BARS] - 1.0, SLOW_THR)
     weight = PER_COIN
     if slow == -fast:
         weight *= 0.5
@@ -99,9 +99,11 @@ def target_weight(closes: list[float]) -> float:
 
 def fetch_closes(coin: str) -> list[float]:
     now_ms = int(time.time() * 1000)
+    # 4h bars keep the payload small; 60 bars cover the 168h slow leg.
     body = {"type": "candleSnapshot",
-            "req": {"coin": coin, "interval": "1h",
-                    "startTime": now_ms - 220 * 3600 * 1000, "endTime": now_ms}}
+            "req": {"coin": coin, "interval": "4h",
+                    "startTime": now_ms - 60 * 4 * 3600 * 1000,
+                    "endTime": now_ms}}
     rows = http_json(HL, body)
     rows = sorted(rows, key=lambda r: int(r["t"]))
     # Drop the still-forming last candle: signals use closed bars only.

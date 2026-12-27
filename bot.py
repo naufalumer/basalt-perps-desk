@@ -64,8 +64,11 @@ def http_json(url: str, payload=None, key: str | None = None, timeout=30):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode())
-        except urllib.error.HTTPError:
-            raise  # a refusal is an answer, not a transient failure
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429:
+                raise  # a refusal is an answer, not a transient failure
+            last_exc = exc  # rate limited: back off hard, then retry
+            time.sleep(20 * (attempt + 1))
         except Exception as exc:  # truncated reads are routine on both APIs
             last_exc = exc
             time.sleep(2 * (attempt + 1))
@@ -227,7 +230,19 @@ class Desk:
             log("race over; bot idle")
             return
 
-        closes = {c: fetch_closes(c) for c in COINS}
+        slot = now.strftime("%Y-%m-%dT") + ("00" if now.hour < 12 else "12")
+        push = now >= FILL_PUSH_FROM and self.state.get("fills_seen", 0) < 10
+        if push:
+            slot = now.strftime("%Y-%m-%dT") + f"{now.hour // 6 * 6:02d}"
+        due = self.state["last_rebalance"] != slot
+        if not due and now < FLATTEN_AT and day_ret > DAY_STOP:
+            log(f"slot {slot} already rebalanced; holding")
+            return
+
+        closes = {}
+        for coin in COINS:  # stagger: the price API rate-limits bursts
+            closes[coin] = fetch_closes(coin)
+            time.sleep(3)
         prices = {c: closes[c][-1] for c in COINS}
 
         if now >= FLATTEN_AT:
@@ -245,13 +260,6 @@ class Desk:
             log("halted for the rest of the UTC day")
             return
 
-        slot = now.strftime("%Y-%m-%dT") + ("00" if now.hour < 12 else "12")
-        push = now >= FILL_PUSH_FROM and self.state.get("fills_seen", 0) < 10
-        if push:
-            slot = now.strftime("%Y-%m-%dT") + f"{now.hour // 6 * 6:02d}"
-        if self.state["last_rebalance"] == slot:
-            log(f"slot {slot} already rebalanced; holding")
-            return
         targets = {c: target_weight(closes[c]) for c in COINS}
         log(f"rebalance slot={slot} targets={targets} push={push}")
         self.rebalance(targets, prices, equity,

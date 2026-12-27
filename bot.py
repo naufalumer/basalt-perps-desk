@@ -57,10 +57,19 @@ def http_json(url: str, payload=None, key: str | None = None, timeout=30):
     headers = {"User-Agent": UA, "Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
-    req = urllib.request.Request(url, data=data, headers=headers,
-                                 method="POST" if data else "GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode())
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        req = urllib.request.Request(url, data=data, headers=headers,
+                                     method="POST" if data else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode())
+        except urllib.error.HTTPError:
+            raise  # a refusal is an answer, not a transient failure
+        except Exception as exc:  # truncated reads are routine on both APIs
+            last_exc = exc
+            time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"request failed after retries: {last_exc!r}")
 
 
 def sign_of(value: float, thr: float) -> int:
